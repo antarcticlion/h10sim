@@ -23,6 +23,10 @@
   - `h10run`: CPU エミュレータ（対話モニタ、命令トレース、TTY パイプ実行）
   - `h10asm`: 2 パスアセンブラ（H10X / 生バイナリ / リトルエンディアン出力）
   - `h10dis`: ディスアセンブラ（H10X / 生バイナリ自動判別）
+- **TinyBASIC H10（BASIC インタプリタ）**
+  - HITAC 10 上で動作する整数 BASIC（REPL）の C ソースとビルド済み H10X バイナリを同梱
+  - 拡張命令モード用 `tinybasic.bin` と基本命令モード用 `tinybasic_basic.bin`
+  - サンプル BASIC 6 本（シェル／マージ／ヒープ／クイックソート、ハノイの塔、80×24 マンデルブロ集合）と同アルゴリズムの C 版 6 本
 - **充実したサンプルとテスト**
   - アセンブリソース付きのサンプル 6 本（Hello World、Echo、大文字変換、エラトステネスの篩、拡張命令テスト、80×24 マンデルブロ集合）
   - 32KW・8 段階メモリ容量・フロントパネル・コンソールを検証する単体テスト
@@ -103,6 +107,30 @@ echo "Hello, Hitac 10!" | ./build-make/h10run --tty-eof 04 samples/upper.bin
 ./build-make/h10run -d samples/hello.bin
 ```
 
+### TinyBASIC（BASIC インタプリタ）で実行
+
+`examples/hitac10_tinybasic/` に HITAC 10 用の整数 BASIC インタプリタ **TinyBASIC H10** とサンプルプログラムを同梱しています。
+
+```sh
+# SDL2 シミュレータで TinyBASIC を起動（入力を見せるためローカルエコーを有効化）
+./build-make/h10sim --speed max --run --tty-echo examples/hitac10_tinybasic/tinybasic.bin
+
+# 基本命令モード（付加命令機構 OFF）で実行する場合
+./build-make/h10sim --basic --speed max --run --tty-echo examples/hitac10_tinybasic/tinybasic_basic.bin
+
+# CLI で BASIC サンプル（マンデルブロ集合）を実行
+(cat examples/hitac10_tinybasic/bas/mandel.bas; printf "RUN\nBYE\n") | \
+  ./build-make/h10run --tty-eof 04 examples/hitac10_tinybasic/tinybasic.bin
+
+# CLI でクイックソートを実行
+(cat examples/hitac10_tinybasic/bas/quick.bas; printf "RUN\nBYE\n") | \
+  ./build-make/h10run --tty-eof 04 examples/hitac10_tinybasic/tinybasic.bin
+```
+
+シリアルコンソールウィンドウをクリックしてフォーカスし、行番号付きでプログラムを入力して `RUN` で実行します（`LIST` / `NEW` / `BYE` 対応）。TinyBASIC 自体は入力文字をエコーしないため、SDL2 シミュレータで対話的に使うときは `--tty-echo`（または Console メニューの Echo）を有効にすると入力が画面に表示されます。`--tty-echo` は動作上必須ではありません。
+
+サンプルは `quick.bas`（クイックソート）、`shell.bas`、`merge.bas`、`heap.bas`、`hanoi.bas`、`mandel.bas` の 6 本です。詳細は [`examples/hitac10_tinybasic/README.md`](examples/hitac10_tinybasic/README.md) を参照してください。
+
 ## h10sim コマンドラインオプション
 
 ```text
@@ -162,6 +190,18 @@ h10sim [options] [program.bin]
 | `ext_math.asm` / `ext_math.bin` | 拡張命令・ページ 63 サブルーチン・32KW 上端アクセスのテスト |
 | `mandel16.asm` / `mandel16.bin` | 80×24・16 階調のマンデルブロ集合（固定小数点 S=90） |
 
+### TinyBASIC サンプル（`examples/hitac10_tinybasic/`）
+
+| ファイル | 内容 |
+|---|---|
+| `bas/shell.bas` | シェルソート（16 要素） |
+| `bas/merge.bas` | マージソート（再帰 GOSUB、16 要素） |
+| `bas/heap.bas` | ヒープソート（16 要素） |
+| `bas/quick.bas` | クイックソート（再帰 GOSUB、16 要素） |
+| `bas/hanoi.bas` | ハノイの塔（N=4、再帰 GOSUB） |
+| `bas/mandel.bas` | 80×24・16 階調のマンデルブロ集合（`samples/mandel16.bin` と同じアルゴリズム・出力） |
+| `c/*.c` | 上記 6 本と同アルゴリズム・同出力の C99 版（`sgcc` HITAC 10 バックエンドでビルド可能） |
+
 ## ドキュメント
 
 - [`docs/hitac10_architecture.txt`](docs/hitac10_architecture.txt) — HITAC 10 のアーキテクチャ、命令セット、アドレッシング、I/O 解説
@@ -192,6 +232,7 @@ ctest --test-dir build-host --output-on-failure
 ├── src/            CPU・パネル・コンソール・CLI ツールのソース
 ├── include/        ヘッダ（HITAC 10 定義、パネル、コンソール、フォント等）
 ├── samples/        HITAC 10 アセンブリサンプルと実行バイナリ
+├── examples/       TinyBASIC 本体・ビルド済みバイナリ・BASIC/C サンプル
 ├── screenshots/    スクリーンショット
 ├── docs/           アーキテクチャ・操作・ツールチェインマニュアル
 └── tests/          単体テスト
