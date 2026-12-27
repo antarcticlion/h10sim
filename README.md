@@ -2,6 +2,8 @@
 
 日立製作所の国産 16 ビットミニコンピュータ **HITAC 10**（1969 年）を再現した CPU エミュレータ、アセンブラ、ディスアセンブラ、および **640×480 の実機風フロントパネル＋別ウィンドウ 80×25 シリアルコンソール**を備えた SDL2 ホストシミュレータです。
 
+**v1.1.0** では C99 コンパイラ **sgcc（HITAC 10 バックエンド付き）** を統合しました。C 言語で HITAC 10 用プログラムを書いてシミュレータで実行できるほか、TinyBASIC 上で BASIC プログラムもそのまま実行できます。
+
 ![HITAC 10 シミュレータ（フロントパネル＋シリアルコンソール）](screenshots/h10sim_mandel.png)
 
 *左: 640×480 フロントパネル、右: 80×25 シリアルコンソール（16 段階 80×24 マンデルブロ集合の実行例）*
@@ -27,6 +29,9 @@
   - HITAC 10 上で動作する整数 BASIC（REPL）の C ソースとビルド済み H10X バイナリを同梱
   - 拡張命令モード用 `tinybasic.bin` と基本命令モード用 `tinybasic_basic.bin`
   - サンプル BASIC 6 本（シェル／マージ／ヒープ／クイックソート、ハノイの塔、80×24 マンデルブロ集合）と同アルゴリズムの C 版 6 本
+- **C コンパイラ `sgcc`（HITAC 10 対応）**
+  - C99 ソースを HITAC 10 用 H10X バイナリへコンパイル（`--target=hitac10`、`--cpu=ext` / `--cpu=basic`）
+  - TinyBASIC 本体や C サンプル 6 本を 8K 語以内でビルド可能
 - **充実したサンプルとテスト**
   - アセンブリソース付きのサンプル 6 本（Hello World、Echo、大文字変換、エラトステネスの篩、拡張命令テスト、80×24 マンデルブロ集合）
   - 32KW・8 段階メモリ容量・フロントパネル・コンソールを検証する単体テスト
@@ -72,6 +77,14 @@ ctest --test-dir build-host --output-on-failure
 
 `build-host/` に同じ実行ファイルが生成されます。以下では `build-make/` のパスで説明します。
 
+### sgcc と HITAC 10 用バイナリをまとめてビルド
+
+```sh
+./build_all_platforms.sh --linux --hitac10
+```
+
+`bin/linux-x86_64/` に `sgcc`・`h10run`・`h10asm`・`h10dis`（ SDL2 がある場合は `h10sim`）が、`bin/hitac10/` に TinyBASIC と C サンプル 6 本の HITAC 10 用バイナリが生成されます。生成物である `bin/linux-x86_64/` はリポジトリには含めていません。
+
 ## クイックスタート
 
 ### SDL2 シミュレータで実行
@@ -106,6 +119,28 @@ echo "Hello, Hitac 10!" | ./build-make/h10run --tty-eof 04 samples/upper.bin
 # 対話モニタで起動
 ./build-make/h10run -d samples/hello.bin
 ```
+
+### C 言語でプログラムを書く（sgcc）
+
+`sgcc/` に HITAC 10 バックエンド付きの C99 コンパイラを同梱しています。
+
+```sh
+# sgcc をビルド
+mkdir -p bin/linux-x86_64
+make -C sgcc OUT=$PWD/bin/linux-x86_64/sgcc
+
+# C サンプル（マンデルブロ集合）を HITAC 10 用にコンパイルして実行
+./bin/linux-x86_64/sgcc --target=hitac10 -Os examples/hitac10_tinybasic/c/mandel.c -o /tmp/mandel.bin
+./build-make/h10run -m 0 /tmp/mandel.bin
+
+# GUI シミュレータで実行
+./build-make/h10sim /tmp/mandel.bin --run --speed max
+
+# 基本命令モード用にコンパイルする場合
+./bin/linux-x86_64/sgcc --target=hitac10 --cpu=basic -Os examples/hitac10_tinybasic/c/mandel.c -o /tmp/mandel_basic.bin
+```
+
+コンパイル済みの C サンプルは `bin/hitac10/*_{ext,basic}.bin` にも同梱しています。`sgcc` の詳細は [`sgcc/README.md`](sgcc/README.md) と [`sgcc/docs/sgcc_manual.md`](sgcc/docs/sgcc_manual.md) を参照してください。
 
 ### TinyBASIC（BASIC インタプリタ）で実行
 
@@ -227,12 +262,15 @@ ctest --test-dir build-host --output-on-failure
 
 ```text
 .
-├── CMakeLists.txt / Makefile
+├── CMakeLists.txt / Makefile / build_all_platforms.sh
 ├── README.md
 ├── src/            CPU・パネル・コンソール・CLI ツールのソース
 ├── include/        ヘッダ（HITAC 10 定義、パネル、コンソール、フォント等）
-├── samples/        HITAC 10 アセンブリサンプルと実行バイナリ
+├── sgcc/           HITAC 10 バックエンド付き C99 コンパイラ
+├── samples/        HITAC 10 アセンブリ／BASIC サンプルと実行バイナリ
 ├── examples/       TinyBASIC 本体・ビルド済みバイナリ・BASIC/C サンプル
+├── bin/hitac10/    TinyBASIC・C サンプルのコンパイル済みバイナリ
+├── lib/hitac10/    HITAC 10 用リンカスクリプト
 ├── screenshots/    スクリーンショット
 ├── docs/           アーキテクチャ・操作・ツールチェインマニュアル
 └── tests/          単体テスト

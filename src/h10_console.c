@@ -2,6 +2,7 @@
 #include "h10_font8x8.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void fb_fill(uint32_t *fb, int x, int y, int w, int h, uint32_t col) {
@@ -80,7 +81,58 @@ void h10_console_init(h10_console_t *con) {
     if (!con) return;
     memset(con, 0, sizeof(*con));
     con->theme = H10_CON_THEME_AMBER;
+    con->local_echo = true;
     h10_console_clear(con);
+}
+
+void h10_console_stop_stream(h10_console_t *con) {
+    if (!con) return;
+    free(con->rx_stream_buf);
+    con->rx_stream_buf = NULL;
+    con->rx_stream_len = 0;
+    con->rx_stream_pos = 0;
+}
+
+void h10_console_free(h10_console_t *con) {
+    h10_console_stop_stream(con);
+}
+
+size_t h10_console_stream_remaining(const h10_console_t *con) {
+    if (!con || !con->rx_stream_buf || con->rx_stream_pos >= con->rx_stream_len) return 0;
+    return con->rx_stream_len - con->rx_stream_pos;
+}
+
+bool h10_console_stream_bytes(h10_console_t *con, const uint8_t *data, size_t len) {
+    if (!con || !data || len == 0) return false;
+    size_t rem = h10_console_stream_remaining(con);
+    uint8_t *nbuf = (uint8_t *)malloc(rem + len);
+    if (!nbuf) return false;
+    if (rem > 0) {
+        memcpy(nbuf, con->rx_stream_buf + con->rx_stream_pos, rem);
+    }
+    memcpy(nbuf + rem, data, len);
+    free(con->rx_stream_buf);
+    con->rx_stream_buf = nbuf;
+    con->rx_stream_len = rem + len;
+    con->rx_stream_pos = 0;
+    return true;
+}
+
+bool h10_console_stream_file(h10_console_t *con, const char *path) {
+    if (!con || !path) return false;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return false;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return false; }
+    long fsz = ftell(fp);
+    if (fsz <= 0) { fclose(fp); return false; }
+    rewind(fp);
+    uint8_t *buf = (uint8_t *)malloc((size_t)fsz);
+    if (!buf) { fclose(fp); return false; }
+    size_t got = fread(buf, 1, (size_t)fsz, fp);
+    fclose(fp);
+    bool ok = (got > 0) && h10_console_stream_bytes(con, buf, got);
+    free(buf);
+    return ok;
 }
 
 void h10_console_clear(h10_console_t *con) {
@@ -93,7 +145,8 @@ void h10_console_clear(h10_console_t *con) {
 
 size_t h10_console_rx_pending(const h10_console_t *con) {
     if (!con) return 0;
-    return (con->rx_head + H10_CON_RX_CAP - con->rx_tail) % H10_CON_RX_CAP;
+    size_t q = (con->rx_head + H10_CON_RX_CAP - con->rx_tail) % H10_CON_RX_CAP;
+    return q + h10_console_stream_remaining(con);
 }
 
 bool h10_console_push_rx(h10_console_t *con, uint8_t byte) {
@@ -179,10 +232,31 @@ void h10_console_put_tx(h10_console_t *con, uint8_t byte) {
 
 static int con_rx_cb(void *ctx) {
     h10_console_t *con = (h10_console_t *)ctx;
-    if (!con || con->rx_head == con->rx_tail) return H10_TTY_RX_EMPTY;
-    uint8_t b = con->rx_q[con->rx_tail];
-    con->rx_tail = (con->rx_tail + 1u) % H10_CON_RX_CAP;
-    return (int)b;
+    if (!con) return H10_TTY_RX_EMPTY;
+    if (con->rx_head != con->rx_tail) {
+        uint8_t b = con->rx_q[con->rx_tail];
+        con->rx_tail = (con->rx_tail + 1u) % H10_CON_RX_CAP;
+        return (int)b;
+    }
+    if (con->rx_stream_buf && con->rx_stream_pos < con->rx_stream_len) {
+        uint8_t b = con->rx_stream_buf[con->rx_stream_pos++];
+        if (b == '\r' && con->rx_stream_pos < con->rx_stream_len &&
+            con->rx_stream_buf[con->rx_stream_pos] == '\n') {
+            b = con->rx_stream_buf[con->rx_stream_pos++];
+        }
+        if (con->mask_7bit) b &= 0x7Fu;
+        if (con->cr_mode && b == '\n') b = '\r';
+        con->rx_flash = 8u;
+        con->rx_total++;
+        if (con->local_echo) {
+            h10_console_put_tx(con, b);
+        }
+        if (con->rx_stream_pos >= con->rx_stream_len) {
+            h10_console_stop_stream(con);
+        }
+        return (int)b;
+    }
+    return H10_TTY_RX_EMPTY;
 }
 
 static void con_tx_cb(void *ctx, uint8_t b) {

@@ -9,7 +9,10 @@
 
 #ifdef HITAC10_HOST_CLI
 
-#if defined(__unix__) || defined(__APPLE__)
+#if defined(_WIN32)
+#include <conio.h>
+#include <io.h>
+#elif defined(__unix__) || defined(__APPLE__)
 #include <errno.h>
 #include <sys/select.h>
 #include <termios.h>
@@ -78,7 +81,9 @@ void h10_errf(const char *fmt, ...) {
 }
 
 bool h10_stdin_is_tty(void) {
-#if defined(__unix__) || defined(__APPLE__)
+#if defined(_WIN32)
+    return _isatty(_fileno(stdin)) != 0;
+#elif defined(__unix__) || defined(__APPLE__)
     return isatty(STDIN_FILENO) != 0;
 #else
     return true;
@@ -86,7 +91,9 @@ bool h10_stdin_is_tty(void) {
 }
 
 bool h10_stdout_is_tty(void) {
-#if defined(__unix__) || defined(__APPLE__)
+#if defined(_WIN32)
+    return _isatty(_fileno(stdout)) != 0;
+#elif defined(__unix__) || defined(__APPLE__)
     return isatty(STDOUT_FILENO) != 0;
 #else
     return true;
@@ -125,7 +132,18 @@ void h10_tty_raw_end(void) {
 
 int h10_stdin_read_byte(void) {
     if (g_stdin_eof) return H10_STDIN_EOF;
-#if defined(__unix__) || defined(__APPLE__)
+#if defined(_WIN32)
+    if (_isatty(_fileno(stdin))) {
+        if (!_kbhit()) return H10_STDIN_EMPTY;
+        int ch = _getch();
+        if (ch == '\r') ch = '\n';
+        return ch & 0xFF;
+    } else {
+        int ch = fgetc(stdin);
+        if (ch == EOF) { g_stdin_eof = true; return H10_STDIN_EOF; }
+        return ch & 0xFF;
+    }
+#elif defined(__unix__) || defined(__APPLE__)
     fd_set rfds;
     struct timeval tv = {0, 0};
     FD_ZERO(&rfds);

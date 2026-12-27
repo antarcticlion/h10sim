@@ -1,5 +1,8 @@
 build/
 build-*/
+bin/linux-x86_64/
+bin/windows-x86_64/
+bin/sgnano-sgx/
 *.o
 *.a
 *:Zone.Identifier

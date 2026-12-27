@@ -1,3 +1,8 @@
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
 #include "hitac10.h"
 #include "h10_console.h"
 #include "h10_disasm.h"
@@ -9,6 +14,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <commdlg.h>
+#endif
 
 typedef struct {
     h10_cpu_t     cpu;
@@ -40,13 +50,18 @@ typedef struct {
     FILE         *tty_log_fp;
 } h10_sim_t;
 
-static const char *g_sample_names[6] = {
+static const char *g_sample_names[7] = {
     "hello.bin",
     "echo.bin",
     "upper.bin",
     "sieve.bin",
     "ext_math.bin",
-    "mandel16.bin"
+    "mandel16.bin",
+    "tinybasic.bin"
+};
+
+static const char *g_sample_bas[1] = {
+    "mandel.bas"
 };
 
 static void print_usage(void) {
@@ -67,7 +82,9 @@ static void print_usage(void) {
         "  --theme <name>    amber | green | paper (default: amber)\n"
         "  --tty-cr          ASR-33 CR newline translation\n"
         "  --tty-7bit        Mask TTY bytes to 7-bit ASCII\n"
-        "  --tty-echo        Enable local echo on console\n"
+        "  --tty-echo        Enable local echo on console (default: ON)\n"
+        "  --no-tty-echo     Disable local echo on console\n"
+        "  --tty-in <file>   Stream text file into TTY IN on startup\n"
         "  --tty-out <file>  Mirror TTY OUT bytes to file\n"
         "  --scale <1|2>     Initial window scale factor (default: 1 = 640x480)\n"
         "  -h, --help        Show this help\n"
@@ -128,7 +145,7 @@ static bool sim_load_program(h10_sim_t *sim, const char *path) {
 }
 
 static bool sim_load_sample(h10_sim_t *sim, int idx) {
-    if (idx < 0 || idx >= 6) return false;
+    if (idx < 0 || idx >= 7) return false;
     const char *name = g_sample_names[idx];
     char cand[640];
 
@@ -147,6 +164,104 @@ static bool sim_load_sample(h10_sim_t *sim, int idx) {
 
     snprintf(cand, sizeof(cand), "%s", name);
     return sim_load_program(sim, cand);
+}
+
+static bool has_text_ext(const char *path) {
+    if (!path) return false;
+    const char *dot = strrchr(path, '.');
+    if (!dot) return false;
+    char ext[16];
+    size_t i = 0;
+    for (const char *p = dot + 1; *p && i + 1 < sizeof(ext); ++p) {
+        char c = *p;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
+        ext[i++] = c;
+    }
+    ext[i] = '\0';
+    return (strcmp(ext, "bas") == 0 || strcmp(ext, "txt") == 0 || strcmp(ext, "asc") == 0);
+}
+
+static bool sim_send_tty_file(h10_sim_t *sim, const char *path) {
+    if (!sim || !path || !*path) return false;
+    if (!h10_console_stream_file(&sim->con, path)) {
+        char msg[80];
+        snprintf(msg, sizeof(msg), "ERROR: cannot send %.54s", path);
+        h10_panel_toast(&sim->panel, msg);
+        return false;
+    }
+    const char *base = path;
+    const char *s1 = strrchr(path, '/');
+    const char *s2 = strrchr(path, '\\');
+    if (s1 && s1 + 1 > base) base = s1 + 1;
+    if (s2 && s2 + 1 > base) base = s2 + 1;
+    char msg[80];
+    snprintf(msg, sizeof(msg), "TTY STREAMING %.36s (%u B)",
+             base, (unsigned)h10_console_stream_remaining(&sim->con));
+    h10_panel_toast(&sim->panel, msg);
+    return true;
+}
+
+static bool sim_send_sample_bas(h10_sim_t *sim, int idx) {
+    if (idx < 0 || idx >= 1) return false;
+    const char *name = g_sample_bas[idx];
+    char cand[640];
+    snprintf(cand, sizeof(cand), "samples/%s", name);
+    if (sim_send_tty_file(sim, cand)) return true;
+    snprintf(cand, sizeof(cand), "../samples/%s", name);
+    if (sim_send_tty_file(sim, cand)) return true;
+    snprintf(cand, sizeof(cand), "examples/hitac10_tinybasic/bas/%s", name);
+    if (sim_send_tty_file(sim, cand)) return true;
+    snprintf(cand, sizeof(cand), "../examples/hitac10_tinybasic/bas/%s", name);
+    if (sim_send_tty_file(sim, cand)) return true;
+    if (sim->base_dir[0] != '\0') {
+        snprintf(cand, sizeof(cand), "%ssamples/%s", sim->base_dir, name);
+        if (sim_send_tty_file(sim, cand)) return true;
+        snprintf(cand, sizeof(cand), "%s../samples/%s", sim->base_dir, name);
+        if (sim_send_tty_file(sim, cand)) return true;
+        snprintf(cand, sizeof(cand), "%s../../examples/hitac10_tinybasic/bas/%s", sim->base_dir, name);
+        if (sim_send_tty_file(sim, cand)) return true;
+    }
+    snprintf(cand, sizeof(cand), "%s", name);
+    return sim_send_tty_file(sim, cand);
+}
+
+static bool sim_pick_text_file(char *out, size_t cap) {
+    if (!out || cap < 2) return false;
+    out[0] = '\0';
+#ifdef _WIN32
+    OPENFILENAMEA ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFilter = "BASIC / Text (*.bas;*.txt)\0*.bas;*.txt\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile   = out;
+    ofn.nMaxFile    = (DWORD)cap;
+    ofn.lpstrTitle  = "Send Text File to HITAC 10 TTY";
+    ofn.Flags       = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    return GetOpenFileNameA(&ofn) != 0;
+#else
+    static const char *cmds[] = {
+        "zenity --file-selection --title=\"Send Text File to HITAC 10 TTY\" "
+        "--file-filter=\"BASIC / Text (*.bas *.txt) | *.bas *.txt\" "
+        "--file-filter=\"All files | *\" 2>/dev/null",
+        "kdialog --getopenfilename . \"*.bas *.txt | BASIC / Text\" 2>/dev/null"
+    };
+    for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); ++i) {
+        FILE *pp = popen(cmds[i], "r");
+        if (!pp) continue;
+        if (fgets(out, (int)cap, pp) != NULL) {
+            size_t len = strlen(out);
+            while (len > 0 && (out[len - 1] == '\n' || out[len - 1] == '\r')) {
+                out[--len] = '\0';
+            }
+            int st = pclose(pp);
+            if (st == 0 && len > 0) return true;
+        } else {
+            pclose(pp);
+        }
+        out[0] = '\0';
+    }
+    return false;
+#endif
 }
 
 static void sim_set_console_visible(h10_sim_t *sim, bool visible) {
@@ -316,6 +431,18 @@ static void sim_apply_action(h10_sim_t *sim, h10_panel_action_t act) {
             sim->con.local_echo = !sim->con.local_echo;
             h10_panel_toast(&sim->panel, sim->con.local_echo ? "TTY LOCAL ECHO: ON" : "TTY LOCAL ECHO: OFF");
             break;
+        case H10_ACT_SEND_TTY_FILE: {
+            char picked[512];
+            if (sim_pick_text_file(picked, sizeof(picked))) {
+                sim_send_tty_file(sim, picked);
+            } else {
+                h10_panel_toast(&sim->panel, "CANCELLED (OR DRAG & DROP .bas/.txt FILE)");
+            }
+            break;
+        }
+        case H10_ACT_SEND_SAMPLE_BAS:
+            sim_send_sample_bas(sim, act.param);
+            break;
         case H10_ACT_CLEAR_CONSOLE:
             h10_console_clear(&sim->con);
             h10_panel_toast(&sim->panel, "CONSOLE CLEARED");
@@ -400,9 +527,13 @@ static void handle_event(h10_sim_t *sim, const SDL_Event *ev) {
 
         case SDL_DROPFILE:
             if (ev->drop.file) {
-                sim->has_start_pc = false;
-                if (sim_load_program(sim, ev->drop.file)) {
-                    sim_update_titles(sim);
+                if (has_text_ext(ev->drop.file)) {
+                    sim_send_tty_file(sim, ev->drop.file);
+                } else {
+                    sim->has_start_pc = false;
+                    if (sim_load_program(sim, ev->drop.file)) {
+                        sim_update_titles(sim);
+                    }
                 }
                 SDL_free(ev->drop.file);
             }
@@ -491,11 +622,12 @@ int main(int argc, char **argv) {
     h10_con_theme_t theme = H10_CON_THEME_AMBER;
     bool tty_cr = false;
     bool tty_7bit = false;
-    bool tty_echo = false;
+    bool tty_echo = true;
     int scale = 1;
     const char *bin_path = NULL;
     const char *ptr_path = NULL;
     const char *ptp_path = NULL;
+    const char *tty_in_path = NULL;
     const char *tty_out_path = NULL;
 
     for (int i = 1; i < argc; ++i) {
@@ -554,6 +686,10 @@ int main(int argc, char **argv) {
             tty_7bit = true;
         } else if (strcmp(a, "--tty-echo") == 0) {
             tty_echo = true;
+        } else if (strcmp(a, "--no-tty-echo") == 0) {
+            tty_echo = false;
+        } else if (strcmp(a, "--tty-in") == 0 && i + 1 < argc) {
+            tty_in_path = argv[++i];
         } else if (strcmp(a, "--tty-out") == 0 && i + 1 < argc) {
             tty_out_path = argv[++i];
         } else if (strcmp(a, "--scale") == 0 && i + 1 < argc) {
@@ -681,6 +817,9 @@ int main(int argc, char **argv) {
     }
     sim_update_titles(sim);
 
+    if (tty_in_path) {
+        sim_send_tty_file(sim, tty_in_path);
+    }
     if (auto_run && bin_path) {
         sim->cpu.panel.running = true;
     }
@@ -764,6 +903,7 @@ int main(int argc, char **argv) {
 
     if (sim->tty_log_fp) fclose(sim->tty_log_fp);
     if (sim->ptr_data)   free(sim->ptr_data);
+    h10_console_free(&sim->con);
     h10_cpu_free_io(&sim->cpu);
     free(sim);
     return 0;

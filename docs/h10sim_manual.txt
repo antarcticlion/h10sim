@@ -45,14 +45,16 @@ h10sim は、日立製作所 HITAC 10 の実機前面コンソールを模した
   --theme <name>    amber (アンバー CRT) | green (グリーン CRT) | paper (ASR-33)
   --tty-cr          ASR-33 改行変換（入力 \n->\r、出力 \r/\r\n->\n）
   --tty-7bit        TTY 入出力バイトを 7-bit ASCII にマスク
-  --tty-echo        シリアルコンソールのローカルエコーを有効化
+  --tty-echo        シリアルコンソールのローカルエコーを有効化（既定: ON）
+  --no-tty-echo     シリアルコンソールのローカルエコーを無効化
+  --tty-in <file>   起動時にテキストファイル（.bas/.txt 等）を TTY 入力へ流し込む
   --tty-out <file>  TTY OUT 出力をファイルへミラー記録
   --scale <1|2>     起動時ウィンドウ倍率（1=640x480、2=1280x960）
 
 4. フロントパネルの操作方法（640x480）
 --------------------------------------------------------------------------------
 4.1 上部メニューバー
-  * File    : 同梱サンプル読込（hello / echo / upper / sieve / ext_math / mandel16）、
+  * File    : 同梱サンプル読込（hello / echo / upper / sieve / ext_math / mandel16 / tinybasic）、
               現在ファイルの再読込、コアメモリ全消去、終了
               ※ 任意の .bin ファイルをウィンドウへドラッグ＆ドロップでも読込可
   * Memory  : 実装コアメモリ容量の切替（4KW / 8KW / 12KW / 16KW / 20KW /
@@ -62,7 +64,9 @@ h10sim は、日立製作所 HITAC 10 の実機前面コンソールを模した
               実行速度（Slow / Med / Real 1.4us / Max）切替
   * Console : シリアルコンソールウィンドウの表示／非表示、
               テーマ切替（Amber / Green / ASR-33 Paper）、
-              CR / 7bit / Echo 切替、コンソール画面クリア
+              CR / 7bit / Echo（既定 ON）切替、Send Text File...（任意長テキストファイル送出）、
+              Send mandel.bas（マンデルブロ BASIC 流し込み）、コンソール画面クリア
+              ※ .bas / .txt ファイルをウィンドウへドラッグ＆ドロップしても TTY 入力へ流し込み可能
 
 4.2 レジスタ電球窓とデータスイッチ
   * ADDRESS : 実行中は PC、停止中は MAR（15 bit）＋左端にメモリ書込 (W) ランプ

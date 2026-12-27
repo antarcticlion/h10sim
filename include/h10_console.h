@@ -28,6 +28,9 @@ typedef struct {
     uint8_t         rx_q[H10_CON_RX_CAP];
     size_t          rx_head;
     size_t          rx_tail;
+    uint8_t        *rx_stream_buf;
+    size_t          rx_stream_len;
+    size_t          rx_stream_pos;
 
     bool            cr_mode;
     bool            mask_7bit;
@@ -54,6 +57,11 @@ bool   h10_console_push_rx(h10_console_t *con, uint8_t byte);
 void   h10_console_push_str(h10_console_t *con, const char *s);
 size_t h10_console_rx_pending(const h10_console_t *con);
 void   h10_console_put_tx(h10_console_t *con, uint8_t byte);
+void   h10_console_free(h10_console_t *con);
+void   h10_console_stop_stream(h10_console_t *con);
+bool   h10_console_stream_bytes(h10_console_t *con, const uint8_t *data, size_t len);
+bool   h10_console_stream_file(h10_console_t *con, const char *path);
+size_t h10_console_stream_remaining(const h10_console_t *con);
 void   h10_console_render(h10_console_t *con, bool focused);
 
 #endif /* H10_CONSOLE_H */

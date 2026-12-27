@@ -1,4 +1,4 @@
-/* tinybasic.c — Compact Integer REPL TinyBASIC for HITAC 10 & host C99
+/* tinybasic.c — Fast Compact Integer REPL TinyBASIC for HITAC 10 & host C99
  *
  * REPL  : <line#> [text], NEW, LIST, RUN, BYE, immediate mode
  * Stmts : [LET] v=e, PRINT ("s"|CHR(e)|e [;|,]), INPUT v,
@@ -45,11 +45,11 @@ static const char kwtbl[] =
 
 static int sk(void) {
     char *p = cp;
-    while (*p == ' ') p++;
+    int c;
+    while ((c = (unsigned char)*p) == ' ') p++;
     cp = p;
-    return (unsigned char)*p;
+    return c;
 }
-#define SK() (*cp == ' ' ? sk() : (int)(unsigned char)*cp)
 
 static void die(void) {
     if (run) { run = 0; puts("?ERR"); }
@@ -59,11 +59,13 @@ static void die(void) {
 static int kw(void) {
     const char *t = kwtbl;
     char *s = cp;
-    int id = 0;
+    int id = 0, c0 = (unsigned char)*s;
     while (*t) {
-        char *p = s;
-        if (*p == *t) while (*t && *p == *t) { p++; t++; }
-        if (!*t && (*p < 'A' || *p > 'Z')) { cp = p; return id; }
+        if ((unsigned char)*t == c0) {
+            char *p = s;
+            while (*t && *p == *t) { p++; t++; }
+            if (!*t && (*p < 'A' || *p > 'Z')) { cp = p; return id; }
+        }
         while (*t++) {}
         id++;
     }
@@ -72,8 +74,8 @@ static int kw(void) {
 
 static int pnum(void) {
     char *p = cp;
-    int v = 0;
-    while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
+    int v = 0, c;
+    while ((c = (unsigned char)*p) >= '0' && c <= '9') { v = v * 10 + (c - '0'); p++; }
     cp = p;
     return v;
 }
@@ -83,7 +85,7 @@ static int expr(void);
 static int *lval(void) {
     int c = sk();
     if (c == '@') {
-        cp += 2; /* skip '@(' */
+        cp += 2;
         c = expr();
         if (sk() == ')') cp++;
         if (c < 0 || c >= NARRY) { die(); return arr; }
@@ -96,20 +98,31 @@ static int *lval(void) {
 }
 
 static int fac(void) {
-    int c = SK(), v;
-    if (c >= 'A' && c <= 'Z') { cp++; return var[c - 'A']; }
+    char *p = cp;
+    int c = (unsigned char)*p, v;
+    if (c == ' ') { c = sk(); p = cp; }
+    if (c >= 'A' && c <= 'Z') { cp = p + 1; return var[c - 'A']; }
     if (c >= '0' && c <= '9') return pnum();
-    if (c == '-') { cp++; return -fac(); }
-    if (c == '(') { cp++; v = expr(); if (SK() == ')') cp++; return v; }
+    if (c == '-') { cp = p + 1; return -fac(); }
+    if (c == '(') { cp = p + 1; v = expr(); if (sk() == ')') cp++; return v; }
     return *lval();
 }
 
 static int term(void) {
-    int v = fac(), op, d;
+    int v, op, d;
+    char *p = cp;
+    int c = (unsigned char)*p;
+    if (c >= 'A' && c <= 'Z') { cp = p + 1; v = var[c - 'A']; }
+    else v = fac();
     for (;;) {
-        op = SK();
+        p = cp;
+        op = (unsigned char)*p;
+        if (op == ' ') { op = sk(); p = cp; }
         if (op != '*' && op != '/' && op != '%') return v;
-        cp++; d = fac();
+        cp = p + 1;
+        p = cp; c = (unsigned char)*p;
+        if (c >= 'A' && c <= 'Z') { cp = p + 1; d = var[c - 'A']; }
+        else d = fac();
         if (op == '*') v *= d;
         else if (!d) { die(); return 0; }
         else v = (op == '/') ? (v / d) : (v % d);
@@ -117,11 +130,33 @@ static int term(void) {
 }
 
 static int expr(void) {
-    int v = term(), op;
+    char *p = cp;
+    int c = (unsigned char)*p, v, op;
+    if (c == ' ') { c = sk(); p = cp; }
+    if (c >= 'A' && c <= 'Z') {
+        char *q = p + 1;
+        while (*q == ' ') q++;
+        op = (unsigned char)*q;
+        if (op != '*' && op != '/' && op != '%' && op != '+' && op != '-') {
+            cp = q; return var[c - 'A'];
+        }
+    }
+    v = term();
     for (;;) {
-        op = SK();
+        p = cp;
+        op = (unsigned char)*p;
+        if (op == ' ') { op = sk(); p = cp; }
         if (op != '+' && op != '-') return v;
-        cp++;
+        cp = p + 1;
+        p = cp; c = (unsigned char)*p;
+        if (c >= 'A' && c <= 'Z') {
+            int n = (unsigned char)p[1];
+            if (n != '*' && n != '/' && n != '%' && n != ' ') {
+                cp = p + 1;
+                v = (op == '+') ? (v + var[c - 'A']) : (v - var[c - 'A']);
+                continue;
+            }
+        }
         v = (op == '+') ? (v + term()) : (v - term());
     }
 }
@@ -169,23 +204,30 @@ static int rline(char *b) {
 }
 
 static void stmt(void) {
-    int c = SK(), k;
+    char *p = cp;
+    int c = (unsigned char)*p, k;
+    if (c == ' ') { c = sk(); p = cp; }
     if (!c || c == '\'') { cp = ""; return; }
-    if (c >= 'A' && c <= 'Z' && cp[1] == '=') { cp += 2; var[c - 'A'] = expr(); return; }
-    if (c == '@') { int *p = lval(); if (SK() != '=') { die(); return; } cp++; *p = expr(); return; }
-    if (c == 'I' && cp[1] == 'F' && cp[2] == ' ') { cp += 3; k = 1; }
-    else if (c == 'G' && cp[1] == 'O' && cp[2] == 'T' && cp[3] == 'O' && cp[4] == ' ') { cp += 5; k = 2; }
+    if (c >= 'A' && c <= 'Z' && p[1] == '=') {
+        cp = p + 2; var[c - 'A'] = expr(); return;
+    }
+    if (c == '@') {
+        int *lv = lval();
+        if (sk() != '=') { die(); return; }
+        cp++; *lv = expr(); return;
+    }
+    if (c == 'I' && p[1] == 'F' && p[2] == ' ') { cp = p + 3; k = 1; }
+    else if (c == 'G' && p[1] == 'O' && p[2] == 'T' && p[3] == 'O' && p[4] == ' ') { cp = p + 5; k = 2; }
     else k = kw();
+
     switch (k) {
-        case 8: /* REM */
-            cp = "";
-            return;
+        case 8: cp = ""; return; /* REM */
         case 0: { /* PRINT */
             int nl = 1;
             while ((c = sk()) != 0 && c != ':') {
                 nl = 1;
                 if (c == '"') {
-                    char *p = cp + 1;
+                    p = cp + 1;
                     while (*p && *p != '"') putchar((unsigned char)*p++);
                     cp = *p ? p + 1 : p;
                 } else if (kw() == 14) { /* CHR(e) */
@@ -204,20 +246,32 @@ static void stmt(void) {
             if (nl) putchar('\n');
             return;
         }
-        case 1: { /* IF */
+        case 1: { /* IF — branchless-shift-free relational compare */
             int a = expr(), m = 0, b;
-            char *p;
-            sk(); p = cp;
-            while (*p >= '<' && *p <= '>') { m |= 1 << (*p++ - '<'); }
+            p = cp;
+            while (*p == ' ') p++;
+            while (*p >= '<' && *p <= '>') {
+                if (*p == '<') m |= 1;
+                else if (*p == '=') m |= 2;
+                else m |= 4;
+                p++;
+            }
             cp = p; b = expr();
             if (!((a < b ? 1 : (a == b ? 2 : 4)) & m)) { cp = ""; return; }
-            c = SK();
-            if (c < '0' || c > '9') { if (kw() == 13) c = SK(); }
+            p = cp;
+            while (*p == ' ') p++;
+            cp = p;
+            c = (unsigned char)*p;
+            if (c < '0' || c > '9') { if (kw() == 13) c = sk(); }
             if (c >= '0' && c <= '9') jto(pnum());
             else stmt();
             return;
         }
-        case 2: { int t = SK(); jto((t >= '0' && t <= '9') ? pnum() : expr()); return; } /* GOTO */
+        case 2: { /* GOTO */
+            c = sk();
+            jto((c >= '0' && c <= '9') ? pnum() : expr());
+            return;
+        }
         case 3: { /* GOSUB */
             int t = expr();
             if (gsp >= GSTK) { die(); return; }
@@ -230,17 +284,17 @@ static void stmt(void) {
             ci = gi[--gsp]; cp = gp[gsp];
             return;
         case 5: { /* INPUT */
-            int *p = lval();
+            int *lv = lval();
             char nb[24], *sc = cp;
-            if (rline(nb) >= 0) { cp = nb; *p = expr(); }
+            if (rline(nb) >= 0) { cp = nb; *lv = expr(); }
             cp = sc;
             return;
         }
         case 6: run = 0; return; /* END */
-        default: { /* LET or implicit assign */
-            int *p = lval();
+        default: { /* LET or spaced assign */
+            int *lv = lval();
             if (sk() != '=') { die(); return; }
-            cp++; *p = expr();
+            cp++; *lv = expr();
             return;
         }
     }
@@ -256,13 +310,13 @@ int main(void) {
         if (!c) { puts("OK"); continue; }
         if (c >= '0' && c <= '9') { i = pnum(); sk(); store(i, cp); continue; }
         k = kw();
-        if (k == 11) { nlin = 0; pnext = 0; puts("OK"); continue; } /* NEW */
-        if (k == 10) { /* LIST */
+        if (k == 11) { nlin = 0; pnext = 0; puts("OK"); continue; }
+        if (k == 10) {
             for (i = 0; i < nlin; i++) { putint(lnum[i]); putchar(' '); puts(lptr[i]); }
             puts("OK"); continue;
         }
-        if (k == 12) { puts("BYE"); break; } /* BYE */
-        if (k == 9) { /* RUN */
+        if (k == 12) { puts("BYE"); break; }
+        if (k == 9) {
             memset(var, 0, sizeof(var));
             memset(arr, 0, sizeof(arr));
             gsp = 0;
@@ -275,8 +329,10 @@ int main(void) {
         while (run) {
             stmt();
             if (!run) break;
-            if (SK() == ':') { cp++; continue; }
-            if (*cp) continue;
+            c = (unsigned char)*cp;
+            if (c == ' ') c = sk();
+            if (c == ':') { cp++; continue; }
+            if (c) continue;
             if (ci < 0 || ++ci >= nlin) break;
             cp = lptr[ci];
         }

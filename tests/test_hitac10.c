@@ -189,11 +189,108 @@ static void test_tty_port_console_and_panel(void) {
     free(cpu);
 }
 
+
+static void test_defaults_menu_and_long_tty_stream(void) {
+    h10_cpu_t *cpu = (h10_cpu_t *)calloc(1, sizeof(h10_cpu_t));
+    h10_console_t *con = (h10_console_t *)calloc(1, sizeof(h10_console_t));
+    h10_panel_t *panel = (h10_panel_t *)calloc(1, sizeof(h10_panel_t));
+    assert(cpu && con && panel);
+
+    h10_cpu_init(cpu, true);
+    h10_console_init(con);
+    h10_console_attach(con, cpu);
+    h10_panel_init(panel);
+
+    /* 1. Default speed = REAL (1.4us), default local_echo = ON */
+    assert(panel->speed == H10_SPEED_REAL);
+    assert(con->local_echo == true);
+
+    /* 2. File menu click -> Load tinybasic.bin (index 6) */
+    h10_panel_action_t a = h10_panel_on_click(panel, cpu, 20, 10);
+    assert(a.type == H10_ACT_NONE && panel->open_menu == 0);
+    a = h10_panel_on_click(panel, cpu, 40, 22 + 3 + 6 * 20 + 5);
+    assert(a.type == H10_ACT_LOAD_SAMPLE && a.param == 6);
+    assert(panel->open_menu == -1);
+
+    /* 3. Console menu clicks -> Send Text File... (index 7) & Send mandel.bas (index 8) */
+    a = h10_panel_on_click(panel, cpu, 190, 10);
+    assert(a.type == H10_ACT_NONE && panel->open_menu == 3);
+    a = h10_panel_on_click(panel, cpu, 200, 22 + 3 + 7 * 20 + 5);
+    assert(a.type == H10_ACT_SEND_TTY_FILE);
+
+    a = h10_panel_on_click(panel, cpu, 190, 10);
+    assert(panel->open_menu == 3);
+    a = h10_panel_on_click(panel, cpu, 200, 22 + 3 + 8 * 20 + 5);
+    assert(a.type == H10_ACT_SEND_SAMPLE_BAS && a.param == 0);
+
+    /* 4. Arbitrary-length (> H10_CON_RX_CAP=512) CRLF file streaming into CPU */
+    const char *tmp_path = "/tmp/h10_stream_unit_test.bas";
+    FILE *fp = fopen(tmp_path, "wb");
+    assert(fp != NULL);
+    for (int i = 0; i < 40; ++i) {
+        fprintf(fp, "%03d REM STREAM LINE TEST %02d ABCDEFGHIJ\r\n", i * 10 + 10, i);
+    }
+    fputc(0x04, fp); /* EOT terminator */
+    fclose(fp);
+
+    /* Tiny HITAC 10 program: read TTY IN until 0x04, counting bytes in mem[0x0030] and newlines in mem[0x0031] */
+    cpu->mem[0x0030] = 0;      /* total bytes read */
+    cpu->mem[0x0031] = 0;      /* '\n' count */
+    cpu->mem[0x0032] = 0x0004; /* EOT */
+    cpu->mem[0x0033] = 0x000A; /* LF */
+    cpu->mem[0x0034] = 0x0001; /* const 1 */
+    cpu->mem[0x0035] = 0;      /* last char */
+
+    cpu->mem[0x0200] = 0x7062u;                         /* STI */
+    cpu->mem[0x0201] = 0x7061u;                         /* KTI */
+    cpu->mem[0x0202] = (H10_OP_B  << 11) | 0x0201u;     /* B 0201 */
+    cpu->mem[0x0203] = 0x7074u;                         /* RTI */
+    cpu->mem[0x0204] = (H10_OP_ST << 11) | 0x0035u;     /* ST 0035 */
+    cpu->mem[0x0205] = (H10_OP_S  << 11) | 0x0032u;     /* S  0032 (EOT) */
+    cpu->mem[0x0206] = 0x6862u;                         /* KNA (skip if != 0) */
+    cpu->mem[0x0207] = 0x6F00u;                         /* HLT */
+    cpu->mem[0x0208] = (H10_OP_L  << 11) | 0x0030u;     /* L  0030 */
+    cpu->mem[0x0209] = (H10_OP_A  << 11) | 0x0034u;     /* A  0034 */
+    cpu->mem[0x020A] = (H10_OP_ST << 11) | 0x0030u;     /* ST 0030 */
+    cpu->mem[0x020B] = (H10_OP_L  << 11) | 0x0035u;     /* L  0035 */
+    cpu->mem[0x020C] = (H10_OP_S  << 11) | 0x0033u;     /* S  0033 (LF) */
+    cpu->mem[0x020D] = 0x6862u;                         /* KNA */
+    cpu->mem[0x020E] = (H10_OP_B  << 11) | 0x0210u;     /* B  0210 (is LF) */
+    cpu->mem[0x020F] = (H10_OP_B  << 11) | 0x0200u;     /* B  0200 */
+    cpu->mem[0x0210] = (H10_OP_L  << 11) | 0x0031u;     /* L  0031 */
+    cpu->mem[0x0211] = (H10_OP_A  << 11) | 0x0034u;     /* A  0034 */
+    cpu->mem[0x0212] = (H10_OP_ST << 11) | 0x0031u;     /* ST 0031 */
+    cpu->mem[0x0213] = (H10_OP_B  << 11) | 0x0200u;     /* B  0200 */
+
+    assert(h10_console_stream_file(con, tmp_path));
+    assert(h10_console_stream_remaining(con) > 1500u);
+    assert(h10_console_rx_pending(con) == h10_console_stream_remaining(con));
+
+    h10_cpu_reset(cpu, 0x0200u);
+    for (int i = 0; i < 60000 && !cpu->halted; ++i) {
+        if (h10_cpu_step(cpu) != H10_STEP_OK) break;
+    }
+    assert(cpu->halted);
+    /* 40 lines x 39 chars (38 printable + 1 LF after CRLF->LF) = 1560 bytes read before EOT */
+    assert(cpu->mem[0x0030] == 40u * 39u);
+    assert(cpu->mem[0x0031] == 40u);
+    assert(h10_console_stream_remaining(con) == 0u);
+    /* Local echo ON mirrored all 40 lines onto console framebuffer */
+    assert(con->tx_total >= 40u * 39u);
+
+    remove(tmp_path);
+    h10_console_free(con);
+    free(panel);
+    free(con);
+    free(cpu);
+}
+
 int main(void) {
     h10_hal_init(NULL);
     test_basic_alu_and_skips();
     test_all_8_memory_variations_and_telemetry();
     test_tty_port_console_and_panel();
+    test_defaults_menu_and_long_tty_stream();
     printf("All HITAC 10 (32KW + 8 Memory Variations + Panel + Console) unit tests PASSED.\n");
     return 0;
 }

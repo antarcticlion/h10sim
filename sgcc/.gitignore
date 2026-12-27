@@ -1,0 +1,28 @@
+# Build directories
+/build/
+/build-*/
+/build_*/
+
+# Compiled objects & binaries
+*.o
+*.obj
+*.a
+*.elf
+*.sgx
+*.map
+*.com
+*.exe
+*.bin
+*.cry
+*.agc
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Editor / OS junk
+.DS_Store
+*~
+*.swp
+.vscode/
+.idea/

@@ -186,6 +186,7 @@ static const menu_item_t g_menu_file[] = {
     {"Load sieve.bin",    H10_ACT_LOAD_SAMPLE, 3},
     {"Load ext_math.bin", H10_ACT_LOAD_SAMPLE, 4},
     {"Load mandel16.bin", H10_ACT_LOAD_SAMPLE, 5},
+    {"Load tinybasic.bin",H10_ACT_LOAD_SAMPLE, 6},
     {"Reload Current",    H10_ACT_RELOAD_FILE, 0},
     {"Clear Core Memory", H10_ACT_CLEAR_MEM,   0},
     {"Quit (Esc)",        H10_ACT_QUIT,        0}
@@ -219,15 +220,17 @@ static const menu_item_t g_menu_con[] = {
     {"Toggle CR Mode",    H10_ACT_TOGGLE_TTY_CR,   0},
     {"Toggle 7-bit Mask", H10_ACT_TOGGLE_TTY_7BIT, 0},
     {"Toggle Local Echo", H10_ACT_TOGGLE_TTY_ECHO, 0},
+    {"Send Text File...", H10_ACT_SEND_TTY_FILE,   0},
+    {"Send mandel.bas",   H10_ACT_SEND_SAMPLE_BAS, 0},
     {"Clear Console",     H10_ACT_CLEAR_CONSOLE,   0}
 };
 
 static void get_menu_items(int menu_idx, const menu_item_t **items, int *count, int *w) {
     switch (menu_idx) {
-        case 0: *items = g_menu_file; *count = (int)(sizeof(g_menu_file)/sizeof(g_menu_file[0])); *w = 176; break;
+        case 0: *items = g_menu_file; *count = (int)(sizeof(g_menu_file)/sizeof(g_menu_file[0])); *w = 188; break;
         case 1: *items = g_menu_mem;  *count = (int)(sizeof(g_menu_mem)/sizeof(g_menu_mem[0]));   *w = 152; break;
         case 2: *items = g_menu_cpu;  *count = (int)(sizeof(g_menu_cpu)/sizeof(g_menu_cpu[0]));   *w = 188; break;
-        case 3: *items = g_menu_con;  *count = (int)(sizeof(g_menu_con)/sizeof(g_menu_con[0]));   *w = 176; break;
+        case 3: *items = g_menu_con;  *count = (int)(sizeof(g_menu_con)/sizeof(g_menu_con[0]));   *w = 188; break;
         default: *items = NULL; *count = 0; *w = 0; break;
     }
 }
@@ -591,7 +594,7 @@ void h10_panel_render(h10_panel_t *p, const h10_cpu_t *cpu, const h10_console_t 
         fill_rect(fb, x_r, 81, 1, 3, brk);
     }
     for (int b = 15; b >= 0; --b) {
-        char num[4];
+        char num[16];
         snprintf(num, sizeof(num), "%2d", b);
         draw_str(fb, bit_col_x(b) - 8, 72, num,
                  ((b / 4) & 1) ? rgb(146, 186, 226) : rgb(224, 228, 234));
@@ -739,7 +742,7 @@ void h10_panel_render(h10_panel_t *p, const h10_cpu_t *cpu, const h10_console_t 
         fill_rect(fb, cx - 3, DSW_Y - 8, 7, 5, rgb(42, 46, 52));
         fill_rect(fb, cx - 2, DSW_Y - 7, 5, 3, on ? rgb(255, 196, 56) : rgb(92, 94, 96));
 
-        char bn[3];
+        char bn[16];
         snprintf(bn, sizeof(bn), "%X", b);
         draw_str_bold(fb, cx - 4, DSW_Y + DSW_H + 4, bn,
                       on ? rgb(176, 36, 32) : rgb(42, 46, 54));
