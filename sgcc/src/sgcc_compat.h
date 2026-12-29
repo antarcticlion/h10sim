@@ -33,11 +33,16 @@ static inline int sgcc_strncasecmp(const char *a, const char *b, size_t n) {
     return 0;
 }
 
+// On Windows/MinGW, <string.h> already provides strcasecmp/strncasecmp
+// (mapped to _stricmp/_strnicmp). Defining the macros above first would
+// rewrite that declaration into a redefinition of sgcc_strcasecmp.
+#if !defined(_WIN32)
 #ifndef strcasecmp
 #define strcasecmp sgcc_strcasecmp
 #endif
 #ifndef strncasecmp
 #define strncasecmp sgcc_strncasecmp
+#endif
 #endif
 
 #endif // SGCC_COMPAT_H

@@ -2,6 +2,8 @@
 
 日立製作所の国産 16 ビットミニコンピュータ **HITAC 10**（1969 年）を再現した CPU エミュレータ、アセンブラ、ディスアセンブラ、および **640×480 の実機風フロントパネル＋別ウィンドウ 80×25 シリアルコンソール**を備えた SDL2 ホストシミュレータです。
 
+**v1.2.0** では **Windows x86_64 用リリースアーカイブ**（`h10sim.exe` + 同梱 `SDL2.dll` + サンプル）を用意しました。アーカイブを展開して `h10sim.exe` をダブルクリックするだけでシミュレータを起動できます（CLI ツール `sgcc.exe` / `h10run.exe` / `h10asm.exe` / `h10dis.exe` も同梱）。
+
 **v1.1.0** では C99 コンパイラ **sgcc（HITAC 10 バックエンド付き）** を統合しました。C 言語で HITAC 10 用プログラムを書いてシミュレータで実行できるほか、TinyBASIC 上で BASIC プログラムもそのまま実行できます。
 
 ![HITAC 10 シミュレータ（フロントパネル＋シリアルコンソール）](screenshots/h10sim_mandel.png)
@@ -44,8 +46,8 @@
 
 ## 必要環境
 
-- Linux / WSL2 / macOS
-- C11 コンパイラ（GCC / Clang）、`make` または CMake 3.20 以上
+- Linux / WSL2 / macOS、または Windows x86_64（リリースアーカイブの実行のみの場合）
+- C11 コンパイラ（GCC / Clang）、`make` または CMake 3.20 以上（Windows へのクロスコンパイル時は MinGW-w64）
 - SDL2 開発パッケージ、`pkg-config`
 
 Ubuntu / Debian 系の場合:
@@ -84,6 +86,18 @@ ctest --test-dir build-host --output-on-failure
 ```
 
 `bin/linux-x86_64/` に `sgcc`・`h10run`・`h10asm`・`h10dis`（ SDL2 がある場合は `h10sim`）が、`bin/hitac10/` に TinyBASIC と C サンプル 6 本の HITAC 10 用バイナリが生成されます。生成物である `bin/linux-x86_64/` はリポジトリには含めていません。
+
+### Windows x86_64 用アーカイブ
+
+リリースページの `h10sim-windows-x86_64-v1.2.0.zip` には SDL2 シミュレータ `h10sim.exe`、CLI ツール一式（`sgcc.exe` / `h10run.exe` / `h10asm.exe` / `h10dis.exe`）、同梱の `SDL2.dll` とサンプル（`samples/`）が入っています。展開して `h10sim.exe` をダブルクリックすれば、フロントパネルとシリアルコンソールのウィンドウが開きます。プログラムは `File` メニューまたはドラッグ＆ドロップで `.bin`（`.bas` / `.txt`）を読み込んでください。
+
+自分でクロスコンパイルする場合は MinGW-w64（`x86_64-w64-mingw32-gcc`）と MinGW 向け SDL2 開発パッケージを用意して次を実行します。
+
+```sh
+./build_all_platforms.sh --windows
+```
+
+`bin/windows-x86_64/` に各 `.exe` が生成されます（`h10sim.exe` の実行には `SDL2.dll` が必要です）。
 
 ## クイックスタート
 
